@@ -1,0 +1,3 @@
+anthropic>=1.11
+# optional, only for export_langfuse.py
+# langfuse>=3

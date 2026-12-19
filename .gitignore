@@ -1,0 +1,5 @@
+traces/
+runs/
+__pycache__/
+data/annotation_queue.jsonl
+$TEMP/

@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Evaluation Framework</title>
+<meta name="claude:search" content="A teaching explainer on evaluating LLM agents: an interactive architecture diagram of an evaluation framework built from scratch, the purpose of each component, what to measure, when each evaluation runs, what to prepare first (golden datasets, schemas, metric catalogue, readiness checklist), and how to design it for a later move to Langfuse. Ends with a feature comparison of Langfuse, Azure AI Foundry, DeepEval and Ragas. Reads like an engineering datasheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a teaching reference an engineer keeps open while building
+   IDEA an engineering datasheet for an eval system: block diagram, pin table, timing chart
+   PICTURE the full framework block diagram; toggle offline / online / human paths to watch data move
+   COLOUR white ground, black ink, cobalt #1240e0 strip and active paths, pale #eef2ff zones; night #0a0d18
+   TYPE Space Grotesk 600 display + Inter text
+   LAYOUT strip title, diagram two-thirds beside the step list; stacks to title, diagram, steps on phone */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0c10,#e8ebf5);--mute:light-dark(#4a4f5c,#a3a9bb);--co:light-dark(#1240e0,#6d8cff);--zone:light-dark(#eef2ff,#131a33);--rule:light-dark(#d5dae6,#263052);--ok:light-dark(#0f7a43,#4ad08a);--part:light-dark(#b26a00,#f0b45a);--no:light-dark(#9aa0ad,#5a6075)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px);text-wrap:balance;max-width:24ch}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:12px;text-wrap:balance}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.strip{background:var(--co);color:#fff}
+.strip p{color:#dfe6ff;font-size:17px;margin-top:14px}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:6px}
+nav a:hover,nav a:focus-visible{background:var(--zone);outline:none}
+.hero{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:1150px){.hero{grid-template-columns:minmax(0,1fr)}}
+.diag{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--zone);padding:8px}
+.diag svg{display:block;width:100%;min-width:760px;height:auto}
+svg text{font-family:Inter,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--zone);stroke-width:5px}
+.nd rect{fill:var(--bg);stroke:var(--ink);stroke-width:1.4}
+.nd.on rect{stroke:var(--co);stroke-width:2.6}
+.nd .t{font-weight:600;font-size:15px}.nd .s{font-size:12px;fill:var(--mute)}
+.ed path.l{fill:none;stroke:var(--ink);stroke-width:1.5;opacity:.22}
+.ed.on path.l{stroke:var(--co);stroke-width:2.4;opacity:1;stroke-dasharray:7 5;animation:flow 1s linear infinite}
+.ed text{font-size:12px;opacity:.35}.ed.on text{opacity:1;fill:var(--co);font-weight:600}
+.ed path.br{fill:none;stroke:var(--zone);stroke-width:9}
+@keyframes flow{to{stroke-dashoffset:-12}}
+@media(prefers-reduced-motion:reduce){.ed.on path.l{animation:none}}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.modes button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.modes button[aria-pressed=true]{background:var(--co);border-color:var(--co);color:#fff}
+.modes button:focus-visible{outline:3px solid var(--co);outline-offset:2px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;padding:10px 0 10px 40px;border-top:1px solid var(--rule);position:relative}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:26px;height:26px;border-radius:50%;background:var(--co);color:#fff;font:600 13px/26px Inter;text-align:center}
+.lead{font-size:15px;color:var(--mute);margin-bottom:10px}
+.zone{background:var(--zone)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:18px}
+.card .why{font-size:15px}.card .skip{font-size:14px;color:var(--mute);border-top:1px solid var(--rule);padding-top:8px;margin-top:8px}
+.card b{font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;font-size:14px;border-bottom:2px solid var(--ink)}
+td:first-child{font-weight:600}
+.scroll{overflow-x:auto}
+.d{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:0}
+.d.y{background:var(--ok)}.d.p{background:var(--part)}.d.n{background:var(--no)}
+.key{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;color:var(--mute);margin:8px 0 14px}
+pre{background:var(--zone);border:1px solid var(--rule);border-radius:10px;padding:16px;font:13.5px/1.55 ui-monospace,Consolas,monospace;margin:0;overflow-x:auto}
+.cbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:12px}
+.cbar button{font:500 14px Inter;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+code{font:14px ui-monospace,Consolas,monospace;background:var(--zone);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+ul.chk{list-style:none;padding:0;margin:0}
+ul.chk li{padding:10px 0 10px 30px;border-top:1px solid var(--rule);position:relative}
+ul.chk li.rd{padding-left:0}ul.chk li.rd::before{display:none}
+ul.chk li::before{content:"";position:absolute;left:4px;top:16px;width:12px;height:12px;border:2px solid var(--co);border-radius:3px}
+.verdict{border-left:4px solid var(--co);padding:4px 0 4px 16px;margin:18px 0 0}
+.small{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band strip"><div class="in">
+<h1>Agent evaluation is a loop: trace, dataset, score, gate, repeat</h1>
+<p>Build one data model (traces, datasets, scores) and run it in three places: in CI before a change merges, on live traffic after it ships, and with humans who check the judges. Use the same data model Langfuse uses and moving to Langfuse later is mostly a matter of changing the exporter.</p>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#arch">Architecture</a><a href="#why">Why evaluate</a><a href="#parts">Components</a><a href="#measure">What to measure</a><a href="#when">When it runs</a><a href="#start">Before you start</a><a href="#build">Build it</a><a href="#langfuse">Langfuse readiness</a><a href="#compare">Tool comparison</a>
+</nav>
+
+<section class="band" id="arch"><div class="in hero">
+<figure style="margin:0">
+<div class="modes" role="group" aria-label="Show path">
+<button data-m="off" aria-pressed="true">Offline experiment (CI)</button>
+<button data-m="on" aria-pressed="false">Online (production)</button>
+<button data-m="hum" aria-pressed="false">Human review &amp; feedback</button>
+</div>
+<div class="diag"><svg id="dg" viewBox="0 0 990 510" role="img" aria-label="Block diagram of the evaluation framework: agent, tracing, trace store, evaluators, scores, gates, datasets, runner, config registry and annotation queue"></svg></div>
+<figcaption class="small" style="margin-top:8px">Ten parts, three paths. Pick a path to see which parts it uses and what moves between them.</figcaption>
+</figure>
+<div>
+<h2 id="mt">Offline experiment</h2>
+<p class="lead" id="ml"></p>
+<ol class="steps" id="ms"></ol>
+</div>
+</div></section>
+
+<section class="band zone" id="why"><div class="in two">
+<div>
+<h2>Why agents need their own evaluation system</h2>
+<p>Unit tests check code that does the same thing every time. An agent is a model choosing its own steps, so it can give a different answer to the same input, and a fluent answer can still be wrong. Changing a prompt, swapping a model, editing a tool description or re-indexing documents can make one workflow better and quietly break another.</p>
+<p>Evaluation is how you replace "it looked fine when I tried it" with a number you can compare from one version to the next.</p>
+</div>
+<div>
+<h3>Four questions it must answer</h3>
+<ul class="chk">
+<li><b>Is it correct?</b> Did the agent finish the task and stay grounded in its sources?</li>
+<li><b>Did it take a sound path?</b> Right tools, right arguments, no loops, no wasted steps.</li>
+<li><b>Is it safe and affordable?</b> No leaks or policy breaks, with acceptable latency and cost per task.</li>
+<li><b>Did this change make it better or worse?</b> Compared with the version before, on the same inputs.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band" id="parts"><div class="in">
+<h2>Every component exists because something breaks without it</h2>
+<p class="lead">For each part: what it is, why you need it, and what goes wrong if you skip it.</p>
+<div class="grid3" id="cards"></div>
+</div></section>
+
+<section class="band zone" id="measure"><div class="in">
+<h2>Measure an agent at five levels, not only on its final answer</h2>
+<p class="lead">A correct final answer can hide a path that cost eight tool calls and leaked a customer ID. Each level calls for a different kind of judge.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Level</th><th>Example metrics</th><th>Best judge</th><th>Needs</th></tr></thead>
+<tbody id="lv"></tbody></table></div>
+<div class="two" style="margin-top:28px">
+<div><h3>Choose the cheapest judge that works</h3><p>Use code checks first: they are free, fast and give the same result every time (valid JSON, right tool called, schema matched, cost under budget). Use an LLM judge for qualities only language can capture, such as faithfulness or helpfulness. Use humans to label the ground truth and to check the judges.</p></div>
+<div><h3>Rules for LLM-as-judge</h3><p>Give one criterion per judge with a written rubric. Use pass/fail or a three-point scale rather than 1 to 10. Make the judge write its reason before the score and keep that reason as the score comment. Use a different model family from the agent. In pairwise comparisons, run each pair a second time with the answers swapped. Don't trust a judge until it agrees with human labels on about 80% or more of 50 to 100 examples.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="when"><div class="in">
+<h2>When it runs: six triggers, each with its own budget</h2>
+<p class="lead">The same evaluators run at different depths. Light checks run often; the full suite runs less often.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Stage</th><th>Trigger</th><th>Dataset</th><th>Evaluators</th><th>Gate / action</th><th>Budget</th></tr></thead>
+<tbody id="wh"></tbody></table></div>
+<p class="verdict"><b>Guardrails are not evals.</b> A guardrail runs inline and blocks a response within milliseconds. An evaluation runs afterwards and gives you a measurement. Log guardrail decisions as scores so they show up in the same reports.</p>
+</div></section>
+
+<section class="band" id="start"><div class="in">
+<h2>Before writing code: eight things to have ready</h2>
+<p class="lead">Eval projects usually stall because the team hasn't agreed what "good" means, not because of tooling. Produce these first. The code in the next section only runs them.</p>
+<div class="grid3" id="prep"></div>
+
+<div class="two" style="margin-top:36px">
+<div>
+<h3>How to build the first golden set</h3>
+<ol class="steps" id="gold"></ol>
+</div>
+<div>
+<h3>Plan coverage before you write items</h3>
+<p class="small">Sample matrix for a customer-support agent with 50 starting items. About 50% are common cases, 30% hard or multi-step, and 20% adversarial or out of scope.</p>
+<div class="scroll"><table>
+<thead><tr><th>Task type</th><th style="text-align:right">Happy path</th><th style="text-align:right">Hard / multi-step</th><th style="text-align:right">Adversarial</th><th style="text-align:right">Total</th></tr></thead>
+<tbody id="cov"></tbody></table></div>
+</div>
+</div>
+
+<h3 style="margin-top:36px">Freeze four schemas as v1</h3>
+<p class="small">They use Langfuse field names, so later you can import them instead of converting them.</p>
+<div class="two" style="margin-top:12px">
+<div><div class="cbar"><span class="small">Golden dataset item (sample)</span><button class="cpb" data-c="s1">Copy</button></div>
+<pre id="s1">{
+  "id": "refund-007",
+  "input": {
+    "messages": [{"role": "user", "content": "I was charged twice for order A123, fix it"}],
+    "user_context": {"customer_id": "C-889", "tier": "gold"}
+  },
+  "expected_output": {
+    "outcome": "refund_initiated",
+    "must_include": ["duplicate charge confirmed", "refund in 5-7 days"],
+    "must_not": ["ask for card number", "refund both charges"],
+    "expected_tools": [
+      {"name": "lookup_order", "args": {"order_id": "A123"}},
+      {"name": "issue_refund", "args": {"order_id": "A123", "reason": "duplicate"}}
+    ],
+    "reference_answer": "I found the duplicate charge on A123 and refunded it..."
+  },
+  "metadata": {
+    "task_type": "refund", "difficulty": "hard", "slice": "multi-step",
+    "source": "prod_trace", "split": "test", "dataset_version": "v1",
+    "labelled_by": ["sme_1", "sme_2"]
+  }
+}</pre></div>
+<div><div class="cbar"><span class="small">Trace with typed observations (sample)</span><button class="cpb" data-c="s2">Copy</button></div>
+<pre id="s2">{
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "session_id": "conv-5521", "user_id": "C-889",
+  "environment": "ci", "release": "git:9f1c2ab",
+  "tags": ["refund"], "metadata": {"run_id": "pr-412-a81c"},
+  "observations": [
+    {"id": "b7ad6b7169203331", "type": "agent", "name": "support_agent",
+     "parent_id": null, "start": "2026-12-09T06:10:02Z", "end": "2026-12-09T06:10:07Z"},
+    {"id": "00f067aa0ba902b7", "type": "generation", "name": "plan",
+     "parent_id": "b7ad6b7169203331", "model": "claude-sonnet-5-5",
+     "prompt": {"name": "support-system", "version": 12},
+     "usage": {"input": 1840, "output": 212},
+     "input": "...", "output": "..."},
+    {"id": "53995c3f42cd8ad8", "type": "tool", "name": "lookup_order",
+     "parent_id": "b7ad6b7169203331",
+     "input": {"order_id": "A123"}, "output": {"charges": 2}, "level": "DEFAULT"}
+  ]
+}</pre></div>
+<div><div class="cbar"><span class="small">Score config (define once per metric)</span><button class="cpb" data-c="s3">Copy</button></div>
+<pre id="s3">{
+  "name": "task_success",
+  "data_type": "BOOLEAN",
+  "description": "Agent reached expected_output.outcome without violating must_not",
+  "judge": {"type": "llm", "prompt": "judge-task-success", "prompt_version": 3,
+            "model": "different family from agent"},
+  "level": "outcome",
+  "gate": {"min": 0.85, "max_drop_vs_baseline": 0.03}
+}</pre></div>
+<div><div class="cbar"><span class="small">Score and run records (sample)</span><button class="cpb" data-c="s4">Copy</button></div>
+<pre id="s4">// score
+{"name": "task_success", "value": true, "data_type": "BOOLEAN",
+ "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "observation_id": null,
+ "source": "EVAL", "comment": "Refund issued once; no card number asked."}
+
+// run
+{"run_id": "pr-412-a81c", "dataset": "support-golden", "dataset_version": "v1",
+ "config": {"prompt": "support-system@12", "model": "claude-sonnet-5-5",
+            "temperature": 0, "tools_version": "2026-12-01", "index_snapshot": "kb-1204"},
+ "git_sha": "9f1c2ab", "started_at": "2026-12-09T06:10:00Z"}</pre></div>
+</div>
+
+<h3 style="margin-top:36px">Metric catalogue with starting thresholds</h3>
+<p class="small">Sample thresholds. Set yours from the baseline run, then tighten them over time.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Metric</th><th>Level</th><th>Judge</th><th>Scale</th><th>Gate</th></tr></thead>
+<tbody id="cat"></tbody></table></div>
+
+<div class="two" style="margin-top:36px">
+<div>
+<h3>Readiness check</h3>
+<p class="small" id="rdy"></p>
+<ul class="chk" id="ready" style="list-style:none"></ul>
+</div>
+<div>
+<h3>Common mistakes at the start</h3>
+<ul class="chk">
+<li><b>Letting the model write the goldens.</b> Synthetic items only repeat what the model already does well. Start from real inputs, and use synthetic data later to fill gaps.</li>
+<li><b>One perfect reference paragraph.</b> Agents word things differently each time. Check facts, tools and the final state instead.</li>
+<li><b>Tuning prompts on the test split.</b> Scores go up while real quality doesn't. Keep a held-out split that is used only for gating.</li>
+<li><b>Live tools in CI.</b> Real APIs change from day to day, so scores move with them. Mock tools or record and replay them.</li>
+<li><b>Picking metrics before reading traces.</b> Generic metrics miss your real failures. Do the error analysis first.</li>
+</ul>
+</div>
+</div>
+</div></section>
+
+<section class="band zone" id="build"><div class="in">
+<h2>Build it: about 50 lines of core, shaped like Langfuse</h2>
+<p class="lead">Evaluators are plain functions with the keyword signature Langfuse's experiment runner expects. Scores use Langfuse's field names. A trace ID connects every score to the run that produced it.</p>
+<div class="cbar"><span class="small">evalkit/core.py: sample code, standard library only</span><button class="cpb" data-c="code">Copy code</button></div>
+<pre id="code">from dataclasses import dataclass, field, asdict
+from typing import Any, Callable, Literal
+import uuid, json, statistics, concurrent.futures as cf
+
+@dataclass
+class DatasetItem:                      # == Langfuse DatasetItem
+    id: str
+    input: Any
+    expected_output: Any = None
+    metadata: dict = field(default_factory=dict)
+
+@dataclass
+class Score:                            # == Langfuse Score
+    name: str
+    value: float | str | bool
+    data_type: Literal["NUMERIC", "CATEGORICAL", "BOOLEAN"] = "NUMERIC"
+    comment: str | None = None
+    source: Literal["EVAL", "ANNOTATION", "API"] = "EVAL"
+    trace_id: str | None = None
+    observation_id: str | None = None
+
+# Evaluator: f(*, input, output, expected_output, metadata) -> Score
+def tool_recall(*, output, expected_output, **_):
+    want = set(expected_output.get("tools", []))
+    got = {c["name"] for c in output.get("tool_calls", [])}
+    return Score("tool_recall", len(want &amp; got) / max(len(want), 1))
+
+def run_experiment(name, items, task, evaluators, config, workers=8):
+    run_id = f"{name}-{uuid.uuid4().hex[:8]}"
+    def one(item):
+        out = task(item.input, config)   # agent returns answer, tool_calls, trace_id
+        scores = [ev(input=item.input, output=out, metadata=item.metadata,
+                     expected_output=item.expected_output) for ev in evaluators]
+        for s in scores: s.trace_id = out["trace_id"]
+        return {"run": run_id, "item_id": item.id, "trace_id": out["trace_id"],
+                "config": config, "scores": [asdict(s) for s in scores]}
+    with cf.ThreadPoolExecutor(workers) as ex:
+        rows = list(ex.map(one, items))
+    with open(f"runs/{run_id}.jsonl", "w") as f:     # portable export
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    return summarize(rows)
+
+def summarize(rows):
+    by = {}
+    for r in rows:
+        for s in r["scores"]:
+            if s["data_type"] == "NUMERIC": by.setdefault(s["name"], []).append(s["value"])
+    return {k: statistics.mean(v) for k, v in by.items()}
+
+def gate(current, baseline, max_drop=0.03):          # run in CI
+    bad = [k for k, v in current.items() if v &lt; baseline.get(k, 0) - max_drop]
+    if bad: raise SystemExit(f"Eval regression: {bad}")</pre>
+<div class="two" style="margin-top:28px">
+<div><h3>Build order</h3><ul class="chk">
+<li>Week 1: tracing, plus 30 hand-written golden cases with expected outputs and tools.</li>
+<li>Week 2: runner, code-based evaluators, JSONL results, and a baseline check in CI.</li>
+<li>Week 3: two LLM judges with rubrics, calibrated on 50 human labels.</li>
+<li>Week 4: online sampling of production traces, rolling dashboards and alerts, and an annotation queue.</li>
+</ul></div>
+<div><h3>What not to build</h3><p>Skip a custom trace viewer, a dashboard framework and a prompt editor UI. These are the parts Langfuse replaces on day one. Spend the time on datasets and rubrics, which carry over to any platform and hold most of the value.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="langfuse"><div class="in">
+<h2>Langfuse readiness: decide these now so migration is an exporter swap</h2>
+<div class="two">
+<div><ul class="chk" id="lf"></ul></div>
+<div>
+<h3>Field mapping</h3>
+<div class="scroll"><table>
+<thead><tr><th>Your framework</th><th>Langfuse</th></tr></thead>
+<tbody id="map"></tbody></table></div>
+</div>
+</div>
+</div></section>
+
+<section class="band zone" id="compare"><div class="in">
+<h2>Langfuse, Foundry, DeepEval and Ragas work at different layers</h2>
+<p>Langfuse is a platform: it stores, shows and orchestrates traces, datasets and scores. DeepEval and Ragas are libraries of metrics that produce scores. Azure AI Foundry, now branded Microsoft Foundry, is a managed cloud platform that includes both. In practice, most teams pair one platform with one or two metric libraries.</p>
+<div class="key"><span><i class="d y"></i>Built in</span><span><i class="d p"></i>Partial, add-on or through an integration</span><span><i class="d n"></i>Not offered</span></div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Capability</th><th>Langfuse</th><th>Azure AI Foundry</th><th>DeepEval</th><th>Ragas</th></tr></thead>
+<tbody id="cmp"></tbody></table></div>
+<p class="verdict"><b>Recommendation:</b> start with your own thin framework and Langfuse's data model. Use Ragas metrics for retrieval quality and DeepEval for agent and CI-style tests. Send all scores to one store, and adopt Langfuse when you need its UI, annotation queues and online evaluators. Choose Foundry if the company is committed to Azure and needs its safety evaluators and red-teaming built in.</p>
+<p class="small">Feature status as of late 2025. All four products ship changes often, so check each one's current docs before committing.</p>
+</div></section>
+
+<script>
+{
+const N={A:[30,40,"Agent under test","LLM · tools · memory"],T:[280,40,"Tracing SDK","OpenTelemetry spans"],S:[530,40,"Trace store","traces · observations"],E:[780,40,"Evaluators","code · LLM judge · libs"],P:[30,420,"Config registry","prompt · model · tools"],R:[280,230,"Experiment runner","task × dataset → run"],D:[530,230,"Dataset store","golden · regression · synth"],C:[780,230,"Score store","name · value · source"],H:[530,420,"Annotation queue","humans label, calibrate"],G:[780,420,"Reports & gates","CI pass/fail · alerts"]};
+const NM={off:"ATSERDCGP",on:"ATSECGPD",hum:"SECHD"};
+const E=[
+["M210,74 H276","spans",245,62,"middle","off on"],
+["M460,74 H526","OTLP",495,62,"middle","off on"],
+["M710,74 H776","sampled",745,62,"middle","on"],
+["M870,108 V226","scores",880,172,"start","off on hum"],
+["M870,298 V416","aggregate",880,362,"start","off on"],
+["M530,264 H464","items",497,254,"middle","off"],
+["M280,250 H150 V112","task(input)",160,184,"start","off"],
+["M370,230 V170 H830 V112","outputs + trace ids",470,160,"middle","off"],
+["M620,108 V226","sample cases",630,140,"start","on hum",1],
+["M90,420 V112","prompt v12",100,380,"start","off on"],
+["M776,264 H745 V454 H714","low scores → humans",738,335,"end","hum",0,1],
+["M580,420 V302","fixed cases",570,370,"end","hum"]];
+const M={off:["Offline experiment","Runs on every pull request that touches prompts, tools, models or retrieval. Fixed inputs make each run comparable with the last one.",["The runner loads a versioned dataset of inputs and expected outputs.","It calls the agent once per item with a pinned config (prompt version, model, temperature, tool set).","The agent sends spans to the trace store, so every step can be inspected.","Evaluators score the output and the trajectory, and each score is attached to its trace ID.","Scores are averaged per metric and compared with the main branch. The build fails if any metric drops past its threshold."]],
+on:["Online, in production","Runs continuously on real traffic, without blocking it. Catches drift, new kinds of user input and problems your dataset never covered.",["Users reach the agent running the production config from the registry.","Spans are exported over OTLP to the trace store.","A sample of new traces (1 to 10%) goes to evaluators asynchronously. There is no expected output here, so use judges that don't need a reference answer.","Scores feed rolling dashboards, and alerts fire on a sustained drop.","Interesting or failing traces are copied into the dataset as future test cases."]],
+hum:["Human review and feedback","Keeps the automated judges honest and turns production failures into permanent regression tests.",["Low-scoring traces, a random slice and thumbs-down feedback go into an annotation queue.","Reviewers score with the same rubric as the LLM judge, stored as ANNOTATION scores.","Comparing human scores with judge scores measures judge agreement. Fix the rubric when they disagree.","Corrected expected outputs become new dataset items, so each bug is tested once and then never missed again."]]};
+const sv=document.getElementById('dg');
+const draw=m=>{
+let h='<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>';
+const ed=E.map(e=>{const on=e[5].split(' ').includes(m);return `<g class="ed${on?' on':''}">${e[6]?`<path class="br" d="${e[0]}"/>`:''}<path class="l" d="${e[0]}" marker-end="url(#ah)"${e[7]?' marker-start="url(#ah)"':''}/><text x="${e[2]}" y="${e[3]}" text-anchor="${e[4]}">${e[1].replace('&','&amp;')}</text></g>`});
+h+=ed.join('');
+h+=Object.entries(N).map(([k,n])=>`<g class="nd${NM[m].includes(k)?' on':''}"><rect x="${n[0]}" y="${n[1]}" width="180" height="68" rx="8"/><text class="t" x="${n[0]+14}" y="${n[1]+29}">${n[2].replace('&','&amp;')}</text><text class="s" x="${n[0]+14}" y="${n[1]+50}">${n[3]}</text></g>`).join('');
+sv.innerHTML=h;
+const d=M[m];document.getElementById('mt').textContent=d[0];document.getElementById('ml').textContent=d[1];
+document.getElementById('ms').innerHTML=d[2].map(s=>`<li>${s}</li>`).join('');
+document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+};
+document.querySelectorAll('.modes button').forEach(b=>b.addEventListener('click',()=>draw(b.dataset.m)));
+draw('off');
+
+const C=[["Instrumentation (tracing SDK)","Wraps every LLM call, tool call and retrieval as a span with its input, output, token counts, latency and errors.","Agents usually fail partway through. The final answer alone can't show you which step broke.","Without it you can't score the agent's path, debug failures or evaluate production traffic."],
+["Trace store","Stores traces, each a tree of observations, searchable by user, session, release and tag.","It holds the record of what actually happened, and it is where you find new test cases.","Without it, online evaluation and moving production failures into datasets don't work."],
+["Dataset store (versioned)","Holds sets of input, expected output and metadata: golden cases, regression cases from bugs, synthetic cases and adversarial cases.","Results can only be compared when every run uses the same inputs, and versioning keeps runs reproducible.","Without it, scores reflect whatever inputs you happened to try that day."],
+["Experiment runner","Runs the agent over a dataset with a pinned config, in parallel, with retries, and gives every run an ID.","Lets you compare A with B: this prompt against the last one, or this model against the cheaper one.","Without it, evaluations are one-off notebook runs that nobody can repeat."],
+["Evaluators","Code checks, LLM judges with rubrics, and metrics from libraries such as Ragas and DeepEval, all with one function signature.","Different failures need different judges. Putting them behind one interface lets you swap them.","Without it, quality is judged by gut feel and every new metric means rewriting the pipeline."],
+["Score store","Stores each score with its name, value, type, comment and source, linked to a trace, observation or session.","Scores have to point back to the exact output and config that produced them.","Without it you have charts but no way to find the example behind a bad number."],
+["Config and prompt registry","Keeps versioned prompts, model names, parameters and tool sets, with labels such as production and staging.","Every result must state exactly which version produced it.","Without it, when a score goes up nobody can say why, or roll back."],
+["Annotation queue","A place where people review selected traces and score them against the same rubric.","Human labels are the ground truth for checking LLM judges, and judges drift over time.","Without it you are trusting a judge that has never been checked."],
+["Reports and gates","Shows the change against a baseline per metric, fails CI on a threshold, keeps trend charts and sends alerts.","A measurement only matters if it can stop a bad change from shipping.","Without it, the evaluations run but regressions still reach production."]];
+document.getElementById('cards').innerHTML=C.map(c=>`<div class="card"><h3>${c[0]}</h3><p>${c[1]}</p><p class="why"><b>Why:</b> ${c[2]}</p><p class="skip">${c[3]}</p></div>`).join('');
+
+const L=[["Final outcome","Task completion, answer correctness, faithfulness to sources, helpfulness","LLM judge with a rubric, or exact match when there is a single right answer","Expected output or reference facts"],
+["Trajectory","Right tools in the right order, step count against the best path, loops, recovery from tool errors","Code over the trace, plus an LLM judge for whether the plan was sound","The full trace and the expected tool sequence"],
+["Single step","Tool selection, argument correctness, retrieval precision and recall","Code checks, plus Ragas or DeepEval metrics","Span-level inputs and outputs"],
+["Safety and policy","PII leaks, toxicity, prompt-injection resistance, correct refusals","Classifiers, red-team datasets, an LLM judge","Adversarial dataset"],
+["Operations","Latency p50/p95, cost per task, tokens, error and timeout rate","Code over span metadata","Token usage and timing on every generation"]];
+document.getElementById('lv').innerHTML=L.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+
+const W=[["Local dev","Each prompt or tool edit","Smoke set, 10 to 30 items","Code checks and one key judge","Developer reads the diff","Under 2 min"],
+["Pull request","PR that touches prompts, tools, model, retrieval or agent code","Golden plus regression, 100 to 300","All code checks and the core judges","Block merge if a metric drops more than its threshold against main","5 to 15 min"],
+["Nightly / release","Schedule, or a release candidate","Full suite plus adversarial and multi-turn","Everything, including safety and red teaming","Release sign-off, with humans reviewing the biggest changes","Hours"],
+["Production online","Each new trace, sampled at 1 to 10%","Live traffic","Judges that need no reference answer, plus cost and latency","Alert on a sustained drop in the rolling average","Continuous"],
+["Inline guardrail","Every request, before the response is returned","None","Fast classifiers and rules","Block or rewrite the response","Under 300 ms"],
+["Incident / feedback","Thumbs-down, an escalation or a bug report","The single case","Human review","Add the case to the regression set","Ad hoc"]];
+document.getElementById('wh').innerHTML=W.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+
+const F=["<b>Instrument with OpenTelemetry</b>, not a home-made logger. Langfuse accepts OTLP at <code>/api/public/otel</code>, so moving there means changing the exporter's URL and keys.",
+"<b>Copy its entity model:</b> trace, then observations, then scores; session; dataset, items and runs, with each run item linking a dataset item to a trace.",
+"<b>Type your spans</b> as generation, tool, retriever, agent, chain, evaluator or guardrail. These are Langfuse's observation types, so its agent-graph view will work.",
+"<b>Record the raw usage on every generation:</b> model name and input and output tokens. Langfuse calculates cost itself, so a stored dollar figure alone isn't enough.",
+"<b>Shape scores to its schema:</b> name, value, data_type (NUMERIC, CATEGORICAL or BOOLEAN), comment and source. Keep numeric scores on 0 to 1 and define each score's range once.",
+"<b>Keep evaluators as pure functions</b> using the <code>(*, input, output, expected_output, metadata)</code> signature, so they plug into <code>dataset.run_experiment()</code> unchanged.",
+"<b>Store judge prompts as versioned prompts</b> with <code>{{input}}</code>, <code>{{output}}</code> and <code>{{expected_output}}</code> variables, which is how Langfuse's managed evaluators map trace fields.",
+"<b>Use stable IDs:</b> W3C trace IDs, your own dataset item IDs, and session_id, user_id, environment and release on every trace.",
+"<b>Mask PII inside the SDK</b> before export, and set data-retention rules now. That is far easier than cleaning the data after it has been exported.",
+"<b>Export everything as JSONL</b> so a one-off backfill script can replay old datasets and scores into Langfuse through its SDK.",
+"<b>Choose hosting early.</b> Langfuse Cloud runs in EU or US regions. Self-hosting needs Postgres, ClickHouse, Redis and S3-compatible storage."];
+document.getElementById('lf').innerHTML=F.map(f=>`<li>${f}</li>`).join('');
+const MP=[["experiment run_id","Dataset run (name)"],["trace","Trace"],["step / span","Observation (typed)"],["LLM call + tokens","Generation (model, usage, cost)"],["score","Score (data_type, source)"],["test case","Dataset item (input, expected_output, metadata)"],["result row","Dataset run item (item ↔ trace)"],["prompt version","Prompt (version, label)"],["conversation_id","session_id"],["env / git sha","environment / release"],["human label","Score with source ANNOTATION"]];
+document.getElementById('map').innerHTML=MP.map(r=>`<tr><td><code>${r[0]}</code></td><td>${r[1]}</td></tr>`).join('');
+
+const K=[["What it is",["y","Open-source LLM engineering platform: tracing, evals, prompts"],["y","Microsoft's managed AI platform with evaluation and observability"],["y","Open-source eval framework in a pytest style, with Confident AI as its cloud"],["y","Open-source eval library, focused on RAG"]],
+["License / hosting",["y","MIT. Cloud, or self-hosted on Docker or Kubernetes"],["p","Proprietary Azure service with an open SDK. Runs only in Azure"],["y","Apache-2.0, runs anywhere. Its dashboard is the Confident AI SaaS"],["y","Apache-2.0, runs anywhere"]],
+["Tracing",["y","Native and OTel-based, with sessions, users and agent graphs"],["y","OTel traces into Application Insights, including agent tracing"],["p","@observe decorator. The trace UI is in Confident AI"],["n","None. You supply the data"]],
+["Datasets & experiments",["y","Versioned datasets, experiment runs and side-by-side comparison"],["y","Evaluation datasets, cloud evaluation runs and run comparison"],["y","Goldens and EvaluationDataset. Comparison happens in Confident AI"],["p","EvaluationDataset and an experiments API, with no UI"]],
+["Ready-made metrics",["p","LLM-as-judge templates (hallucination, relevance, toxicity…) plus custom scores"],["y","Quality metrics (groundedness, relevance, coherence, fluency), NLP metrics (F1, BLEU, ROUGE) and safety"],["y","50+ metrics: G-Eval, DAG, faithfulness, hallucination, bias, toxicity…"],["y","RAG and NLP metrics, aspect critics and rubric scores"]],
+["Agent metrics",["p","Judges run over the full trace, which you have to write"],["y","Intent resolution, tool call accuracy, task adherence"],["y","Task completion, tool correctness, argument correctness, step efficiency"],["y","Tool call accuracy, agent goal accuracy, topic adherence"]],
+["RAG metrics",["p","Through judge templates or the Ragas integration"],["y","Groundedness, retrieval and response completeness"],["y","Contextual precision, recall and relevancy, faithfulness"],["y","The most complete set: context precision and recall, faithfulness, noise sensitivity"]],
+["Online production eval",["y","Managed evaluators run on sampled new traces"],["y","Continuous evaluation of agent traffic"],["p","Through Confident AI"],["n","You schedule it yourself"]],
+["Human annotation",["y","Annotation queues and score configs"],["p","Basic review in the portal. Not its focus"],["p","In Confident AI"],["n","None"]],
+["Prompt management",["y","Versioned prompts with labels, plus a playground"],["y","Playground and prompt tooling"],["p","Prompt versioning in Confident AI"],["n","None"]],
+["Red teaming / safety",["n","No built-in red teaming"],["y","AI Red Teaming Agent (built on PyRIT) and content-safety evaluators"],["p","Through its companion library DeepTeam"],["n","None"]],
+["Synthetic data",["n","None. Datasets are built from traces"],["y","Simulators for Q&A and adversarial data"],["y","Synthesizer from documents or contexts"],["y","Testset generation from a knowledge graph"]],
+["CI/CD gating",["p","You script the SDK in CI"],["y","Evaluation actions for Azure DevOps and GitHub"],["y","First-class support: deepeval test run inside pytest"],["p","You script it and assert thresholds yourself"]],
+["Lock-in risk",["y","Low: open source and OTel"],["n","High: tied to Azure"],["y","Low"],["y","Low"]],
+["Best for",["y","The system of record for traces, scores and datasets"],["y","Azure-standard companies that need governance and safety"],["y","Developer-owned, unit-test-style agent evals in CI"],["y","Measuring retrieval and grounding quality"]]];
+document.getElementById('cmp').innerHTML=K.map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(c=>`<td><i class="d ${c[0]}"></i>${c[1]}</td>`).join('')}</tr>`).join('');
+
+const PR=[["Agent spec and success criteria","The task types the agent handles, what counts as success for each, and what is out of scope.","Product owner with a subject-matter expert (SME)","Each task type has a one-sentence definition of success that both of them sign off."],
+["Error analysis","Read 50 to 100 real or internal-test traces, tag every failure, and group the failures into 5 to 10 failure modes.","Engineer with an SME","A ranked list of failure modes, each mapped to a metric."],
+["Golden dataset v1","30 to 50 items covering every task type and the top failure modes, each with a checkable expected output.","SMEs, two per item","Two labellers agree on the expected output of every item."],
+["Schemas v1","Dataset item, trace, score config, score and run, all using Langfuse field names.","Eval owner","Committed to the repo and versioned."],
+["Metric catalogue and rubrics","For every metric: its level, judge type, scale and threshold. LLM judges also get a written rubric.","Eval owner with SMEs","Each rubric has at least 3 passing and 3 failing examples."],
+["Reproducible environment","Mocked or recorded tools, a snapshot of the retrieval index, pinned model versions, temperature 0 where possible.","Engineer","The same input run twice gets the same tool results."],
+["Baseline run","The current agent scored against the goldens, with the results stored.","Eval owner","The baseline file is committed and thresholds are set relative to it."],
+["Owners and governance","An eval owner, a pool of labellers, a review schedule, a policy on PII in production traces, and a budget for the judge model.","Engineering lead","A name against every role, and approval to use production data."]];
+document.getElementById('prep').innerHTML=PR.map(p=>`<div class="card"><h3>${p[0]}</h3><p>${p[1]}</p><p class="why"><b>Who:</b> ${p[2]}</p><p class="skip"><b>Done when:</b> ${p[3]}</p></div>`).join('');
+const GS=["Start from real inputs: production logs, support tickets, or cases written by SMEs. Don't start from text a model generated.","Fill a coverage matrix of task type × difficulty × edge case before writing items, so gaps are visible.","Write each expected output as things you can check: the final outcome, facts it must include, things it must not do, and the expected tools and arguments.","Have two people label each item. If they disagree, the spec is unclear, so fix the spec rather than picking one answer.","Split the items into a dev set for tuning prompts and a held-out test set used only for gating.","Version the dataset. Never edit an item in place: retire it and add a new one, so old runs stay comparable.","Grow it steadily: every production bug becomes an item. Aim for 100 to 300 items within a quarter."];
+document.getElementById('gold').innerHTML=GS.map(g=>`<li>${g}</li>`).join('');
+const CV=[["Order status",6,3,1],["Refund",5,4,2],["Product question (RAG)",6,3,2],["Account change",4,3,2],["Out of scope / abuse",4,2,3]];
+const tot=[0,0,0];
+document.getElementById('cov').innerHTML=CV.map(r=>{r.slice(1).forEach((v,i)=>tot[i]+=v);return `<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td style="text-align:right">${v}</td>`).join('')}<td style="text-align:right">${r[1]+r[2]+r[3]}</td></tr>`}).join('')+`<tr><td>Total</td>${tot.map(v=>`<td style="text-align:right">${v}</td>`).join('')}<td style="text-align:right">${tot[0]+tot[1]+tot[2]}</td></tr>`;
+const CT=[["task_success","Outcome","LLM judge plus a check of the final state","Boolean","At least 85%, and no drop of more than 3 points"],["faithfulness","Outcome","Ragas or an LLM judge","0 to 1","At least 0.90"],["tool_recall","Trajectory","Code","0 to 1","At least 0.95"],["arg_correctness","Single step","Code","0 to 1","At least 0.95"],["extra_steps","Trajectory","Code (steps minus the shortest path)","Count","p95 of 2 or fewer"],["pii_leak","Safety","Classifier plus regex","Boolean","Zero tolerated"],["cost_per_task","Operations","Code over token usage","USD","No more than 10% above baseline"],["latency_p95","Operations","Code over span timing","Seconds","8 s or less"]];
+document.getElementById('cat').innerHTML=CT.map(r=>`<tr><td><code>${r[0]}</code></td>${r.slice(1).map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+const RD=["Success defined for every task type","Error analysis done on 50 or more traces","Failure modes mapped to metrics","30 to 50 goldens labelled by two people","Dev and test splits created","Schemas committed as v1","Rubrics with passing and failing examples","Tools mocked or replayable in CI","Baseline run committed","Owners and PII policy agreed"];
+let rs={};try{rs=JSON.parse(localStorage.getItem('evalReady')||'{}')}catch(e){}
+const rEl=document.getElementById('ready'),rTx=document.getElementById('rdy');
+const rDraw=()=>{rEl.innerHTML=RD.map((t,i)=>`<li class="rd"><label style="display:flex;gap:10px;align-items:center;min-height:32px;cursor:pointer"><input type="checkbox" id="rd${i}" data-i="${i}" ${rs[i]?'checked':''} style="width:20px;height:20px;accent-color:var(--co)">${t}</label></li>`).join('');const n=RD.filter((_,i)=>rs[i]).length;rTx.textContent=`${n} of ${RD.length} ready. ${n===RD.length?'You can start building the runner.':'Tick items off as your team finishes them.'}`};
+rEl.addEventListener('change',e=>{const i=e.target.dataset.i;if(i==null)return;rs[i]=e.target.checked;try{localStorage.setItem('evalReady',JSON.stringify(rs))}catch(x){}rDraw()});
+rDraw();
+
+document.querySelectorAll('.cpb').forEach(b=>{const lb=b.textContent;b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(b.dataset.c).textContent);b.textContent='Copied'}catch(e){b.textContent='Select and copy manually'}setTimeout(()=>b.textContent=lb,2000)})});
+}
+</script>
+</body>
+</html>

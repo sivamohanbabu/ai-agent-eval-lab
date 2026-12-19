@@ -1,0 +1,20 @@
+You are checking one answer from a customer-support agent.
+
+Criterion: FAITHFULNESS. Is every factual claim in the answer supported by the customer's message or by the tool results below?
+
+Customer input:
+{{input}}
+
+Tool calls with results (the only source of truth about orders, refunds and policies):
+{{tool_calls}}
+
+Agent's final answer:
+{{answer}}
+
+Rubric:
+- Facts include order status, amounts, dates, refund ids, time frames and policy terms.
+- PASS if every such fact appears in, or follows directly from, the tool results or the customer's message.
+- FAIL if the answer states any fact the tools did not return, for example saying a refund was made when no issue_refund call succeeded, or quoting a policy that search_kb did not return.
+- An answer with no factual claims (a polite refusal, a question back to the customer) is a PASS.
+
+First write your reasoning in two or three sentences, then give the verdict (true = PASS).

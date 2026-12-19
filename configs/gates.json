@@ -1,0 +1,12 @@
+{
+  "task_success":       {"min": 0.85, "max_drop": 0.03},
+  "faithfulness":       {"min": 0.90, "max_drop": 0.03},
+  "tool_recall":        {"min": 0.95},
+  "arg_correctness":    {"min": 0.95},
+  "no_forbidden_tools": {"min": 1.0},
+  "must_not_ok":        {"min": 1.0},
+  "extra_steps":        {"max": 0.25},
+  "cost_usd":           {"max_increase_pct": 10},
+  "latency_p95":        {"max": 8},
+  "crashed_items":      {"max": 0}
+}

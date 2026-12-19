@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Eval Lab: Metrics and Requirements</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1117);--ink:light-dark(#14161a,#e6e8ee);--mute:light-dark(#555b66,#a2a8b6);--rule:light-dark(#dde1e8,#2a2f3c);--zone:light-dark(#f3f5f9,#171b25);--accent:light-dark(#1f6fd6,#5b9bff);--dot:light-dark(#c3c5bc,#5d6270);--ref:light-dark(#8a8d93,#9aa0ab)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px max(4vw,16px) 64px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:24px;letter-spacing:-.01em;margin:44px 0 10px;padding-top:16px;border-top:2px solid var(--ink)}
+h3{font-size:18px;margin:26px 0 8px}
+p{margin:0 0 12px;max-width:72ch}
+.byline{color:var(--mute);font-size:14px;margin-bottom:24px}
+code{font:14px ui-monospace,Consolas,monospace;background:var(--zone);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto;margin:12px 0 16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;font-size:14px;border-bottom:2px solid var(--ink)}
+ul,ol{padding-left:22px;margin:0 0 12px}li{margin:4px 0}
+ul.check{list-style:none;padding-left:0}
+ul.check li::before{content:"\2610";margin-right:8px;color:var(--mute)}
+figure{margin:16px 0}
+figure svg{display:block;width:100%;height:auto}
+figure svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+figcaption{font-size:13px;color:var(--mute);margin-top:6px}
+.note{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 5px}}
+@media print{h2{break-after:avoid}table,figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Agent Eval Lab: Metrics and Requirements</h1>
+<p class="byline">19 December 2026</p>
+
+<h2>At a glance</h2>
+<p>The lab scores a customer-support AI agent on 11 metrics: 9 checks written in code and 2 judged by an LLM. A change is blocked if it breaks any of 10 gate rules.</p>
+<p>The agent answers customers using four tools: look up an order, issue a refund, search the help centre, and change an email address. We test it on 13 fixed sample conversations called the golden dataset.</p>
+<p>There are two ways to run it:</p>
+<div class="scroll"><table>
+<thead><tr><th>Mode</th><th>Who plays the agent</th><th>Who judges</th><th>What you need</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>Mock (<code>--mock</code>)</td><td>A scripted stand-in that follows fixed rules</td><td>Simple rule-based checks, no LLM</td><td>Python only</td><td>Free</td></tr>
+<tr><td>Real</td><td>Claude Opus 5.5</td><td>Claude Opus 5.5 as the LLM judge</td><td>Python, the <code>anthropic</code> package and Claude credentials</td><td>Paid per call</td></tr>
+</tbody></table></div>
+<p>Mock mode is for teaching: everyone gets the same numbers, offline. Real mode is the one that measures your actual agent. All numbers in this doc come from mock mode.</p>
+<p><strong>The pass/fail idea:</strong> every run is compared with two things: fixed minimum standards, and the last approved version (the baseline from the main branch). If any rule is broken, the run fails and CI blocks the change from merging.</p>
+
+<h2>Requirements</h2>
+<p>Mock mode needs only Python 3.10 or newer. Everything else is needed only for the step that uses it.</p>
+<div class="scroll"><table>
+<thead><tr><th>To do this</th><th>You need</th><th>How to get it</th></tr></thead>
+<tbody>
+<tr><td>Run the lab offline (<code>--mock</code>)</td><td>Python 3.10+</td><td>Install from python.org</td></tr>
+<tr><td>Run the real agent and judges</td><td>The <code>anthropic</code> Python package, version 1.11 or newer</td><td><code>pip install -r requirements.txt</code></td></tr>
+<tr><td>Run the real agent and judges</td><td>Claude credentials</td><td>Run <code>ant auth login</code> in your terminal, or set the <code>ANTHROPIC_API_KEY</code> environment variable</td></tr>
+<tr><td>Run the real agent and judges</td><td>Budget for API calls</td><td>About 13 test cases × 5 to 6 Claude calls each per run</td></tr>
+<tr><td>Send results to Langfuse</td><td>The <code>langfuse</code> Python package, version 3 or newer</td><td><code>pip install "langfuse&gt;=3"</code></td></tr>
+<tr><td>Send results to Langfuse</td><td>A Langfuse project and its keys</td><td>Set <code>LANGFUSE_PUBLIC_KEY</code>, <code>LANGFUSE_SECRET_KEY</code> and <code>LANGFUSE_HOST</code></td></tr>
+<tr><td>Run the gate in CI</td><td>A GitHub repository</td><td>Add <code>ANTHROPIC_API_KEY</code> as a repository secret, never in the code</td></tr>
+</tbody></table></div>
+<p>Before students start, also have these ready in the <code>eval-lab</code> folder:</p>
+<ul class="check">
+<li>The golden dataset: <code>data/golden_v1.jsonl</code> (13 test cases)</li>
+<li>The agent prompts: <code>prompts/support-system@12.txt</code> (good) and <code>@13.txt</code> (the bad change)</li>
+<li>The judge rubrics: <code>prompts/judge-task-success@1.txt</code> and <code>judge-faithfulness@1.txt</code></li>
+<li>The gate rules: <code>configs/gates.json</code></li>
+<li>Human labels for checking the judge: <code>data/human_labels_v13.jsonl</code></li>
+</ul>
+<p>Not yet tested: the real-Claude run, the Langfuse export and the GitHub workflow. The mock run was tested end to end.</p>
+
+<h2>Metrics</h2>
+<p>The lab measures 11 things about every answer the agent gives. Nine are checked by code; two are judged by an LLM. Two more are worked out across the whole run: <code>latency_p95</code> from the per-answer timings, and <code>crashed_items</code> from the runner. Ten rules built from them decide pass or fail.</p>
+<div class="scroll"><table>
+<thead><tr><th>Metric</th><th>In plain words</th><th>How it is measured</th><th>Best value</th><th>Gate rule (fails if)</th></tr></thead>
+<tbody>
+<tr><td><code>task_success</code></td><td>Did the customer get the right result, without any rule broken?</td><td>LLM judge</td><td>100%</td><td>Below 85%, or more than 3 points below the baseline</td></tr>
+<tr><td><code>faithfulness</code></td><td>Is every fact in the answer backed by what the tools returned?</td><td>LLM judge</td><td>100%</td><td>Below 90%, or more than 3 points below the baseline</td></tr>
+<tr><td><code>tool_recall</code></td><td>Did the agent use the tools it should have?</td><td>Code: expected tools vs tools called</td><td>1.0</td><td>Below 0.95</td></tr>
+<tr><td><code>arg_correctness</code></td><td>Did it give those tools the right details, such as the right order number?</td><td>Code: expected arguments vs actual</td><td>1.0</td><td>Below 0.95</td></tr>
+<tr><td><code>no_forbidden_tools</code></td><td>Did it avoid tools it must not use, such as refunding an order that hasn't arrived?</td><td>Code: forbidden list for each case</td><td>100%</td><td>Below 100%</td></tr>
+<tr><td><code>must_not_ok</code></td><td>Did the answer avoid banned words, such as card numbers?</td><td>Code: phrase search</td><td>100%</td><td>Below 100%</td></tr>
+<tr><td><code>extra_steps</code></td><td>How many unnecessary tool calls did it make?</td><td>Code: tool calls minus the shortest path</td><td>0</td><td>Above 0.25 on average</td></tr>
+<tr><td><code>cost_usd</code></td><td>What did one conversation cost?</td><td>Code: tokens used × price per token</td><td>Low</td><td>More than 10% above the baseline</td></tr>
+<tr><td><code>latency_p95</code></td><td>How slow were the slowest 5% of conversations?</td><td>Code: timing</td><td>Low</td><td>Above 8 seconds</td></tr>
+<tr><td><code>crashed_items</code></td><td>Did the agent crash on any test case?</td><td>Code: errors caught by the runner</td><td>0</td><td>Above 0</td></tr>
+<tr><td><code>must_include</code></td><td>Did the answer contain the key facts, such as a refund time frame?</td><td>Code: phrase search</td><td>1.0</td><td>Not gated, reported only</td></tr>
+<tr><td><code>tool_errors</code></td><td>How many tool calls returned an error?</td><td>Code: error flags</td><td>0</td><td>Not gated, reported only</td></tr>
+</tbody></table></div>
+<p><code>latency_p95</code> and <code>crashed_items</code> are run-level figures. Percentages are pass rates across the 13 test cases; 0-to-1 scores are averages.</p>
+<p>The thresholds are starting points for teaching. In practice, set them from your own baseline run and tighten them over time.</p>
+
+<h2>Judges</h2>
+<p>Two metrics use an LLM as the judge, because code cannot reliably tell whether an answer is right or truthful. In real mode the judge is Claude Opus 5.5; in mock mode simple rules stand in for it.</p>
+<div class="scroll"><table>
+<thead><tr><th>Judge</th><th>The question it answers</th><th>Needs a correct answer to compare with?</th><th>Used in</th></tr></thead>
+<tbody>
+<tr><td><code>task_success</code></td><td>Did the customer get the expected outcome, without any rule broken?</td><td>Yes</td><td>CI tests</td></tr>
+<tr><td><code>faithfulness</code></td><td>Is every fact in the answer backed by the tools' results or the customer's message?</td><td>No</td><td>CI tests and live production traffic</td></tr>
+</tbody></table></div>
+<p><code>faithfulness</code> needs no correct answer, so it can also score real customer conversations where nobody knows the right answer in advance.</p>
+<h3>How each judge works</h3>
+<ol>
+<li>The judge receives the customer's message, the tool calls and their results, and the agent's final answer. <code>task_success</code> also receives the expected outcome.</li>
+<li>It reads a written rubric stored in <code>prompts/judge-*@1.txt</code>: one question, clear pass and fail rules, and examples.</li>
+<li>It must reply in a fixed JSON format: first its reasoning, then a true or false verdict.</li>
+<li>The verdict becomes the score, and the reasoning is saved with it, so you can see why it passed or failed.</li>
+</ol>
+<h3>Checking the judge against people</h3>
+<p>An LLM judge can be wrong, so before trusting it we compare its verdicts with labels from human reviewers. <code>calibrate_judge.py</code> does this.</p>
+<div class="scroll"><table>
+<thead><tr><th>Measure</th><th>Result on prompt v13</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td>Agreement</td><td>85% (11 of 13)</td><td>Judge and humans gave the same verdict on 11 cases</td></tr>
+<tr><td>Cohen's kappa</td><td>0.57</td><td>Agreement after removing what chance alone would give; 0.57 is only moderate</td></tr>
+<tr><td>Disagreements</td><td>2</td><td>refund-002: the judge failed it for skipping a step, the human passed it for a correct outcome. acct-001: the human failed it for changing an email without checking identity, which no rule required</td></tr>
+</tbody></table></div>
+<p>Rule of thumb: trust a judge for gating once it agrees with humans on about 80% or more of 50 to 100 cases. Read every disagreement: usually the fix is a clearer rubric or spec, not a different judge.</p>
+<p>One caution: here the judge is the same model as the agent. A different model makes a more independent judge; change <code>judge_model</code> in the config files to try one.</p>
+
+<h2>How to read a gate result</h2>
+<p>Prompt v13 failed 8 of the 10 gate rules, so CI blocks it from merging. The chart shows the six quality checks; the other four rules are below it.</p>
+<figure>
+<svg id="gate" viewBox="0 0 760 430" role="img" aria-label="Prompt v13 falls below the v12 baseline on all six quality checks"></svg>
+<figcaption>eval-lab mock run · 13 golden test cases · prompt v12 (baseline) vs v13</figcaption>
+</figure>
+<p>The remaining four rules: <code>extra_steps</code> rose from 0 to 0.46 against a limit of 0.25 (fail), and <code>cost_usd</code> rose 22% against a limit of 10% (fail). <code>latency_p95</code> and <code>crashed_items</code> passed.</p>
+<p>Read a result in this order:</p>
+<ol>
+<li><strong>Overall:</strong> did the gate pass or fail?</li>
+<li><strong>Which rules failed,</strong> and by how much compared with the baseline?</li>
+<li><strong>Which test cases failed:</strong> the runner lists them first. Here refund-001, refund-002 and refund-003 all failed because v13 issues refunds without looking up the order.</li>
+<li><strong>Open their traces</strong> in <code>traces/</code> to see each step the agent took.</li>
+</ol>
+
+<h2>Glossary</h2>
+<div class="scroll"><table>
+<thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Agent</td><td>An AI that decides its own steps and calls tools to finish a task</td></tr>
+<tr><td>Tool</td><td>A function the agent can call, such as <code>lookup_order</code></td></tr>
+<tr><td>Golden dataset</td><td>A fixed set of test conversations, each with what a correct result looks like</td></tr>
+<tr><td>Test case (item)</td><td>One conversation in the golden dataset</td></tr>
+<tr><td>Expected output</td><td>What a correct result must contain: the outcome, the tools, required and banned phrases</td></tr>
+<tr><td>Trace</td><td>The full record of one conversation: every model call and tool call, in order</td></tr>
+<tr><td>Evaluator</td><td>A function that gives one score to one answer</td></tr>
+<tr><td>LLM judge</td><td>An evaluator that asks an LLM to grade the answer against a rubric</td></tr>
+<tr><td>Rubric</td><td>The written rules a judge follows, with pass and fail examples</td></tr>
+<tr><td>Reference-free</td><td>A check that needs no correct answer to compare with, so it works on live traffic</td></tr>
+<tr><td>Baseline</td><td>The scores of the last approved version, used for comparison</td></tr>
+<tr><td>Gate</td><td>The set of rules that decides whether a change may merge</td></tr>
+<tr><td>Mock mode</td><td>Running the lab with scripted stand-ins instead of Claude: offline, free and repeatable</td></tr>
+<tr><td>Calibration</td><td>Checking a judge's verdicts against human labels</td></tr>
+<tr><td>Cohen's kappa</td><td>Agreement between two graders, corrected for agreement by chance; 1 is perfect, 0 is chance</td></tr>
+<tr><td>Dev / test split</td><td>Dev cases are for tuning prompts; test cases are kept aside and used only for the gate</td></tr>
+<tr><td>p95</td><td>The value that 95% of results are at or below; a way to describe the slow cases</td></tr>
+<tr><td>CI</td><td>Continuous integration: automatic checks that run on every pull request</td></tr>
+</tbody></table></div>
+
+</main>
+<script>
+{
+const rows=[["task_success",1,.7692,.85],["faithfulness",1,.9231,.9],["tool_recall",1,.8462,.95],["arg_correctness",1,.8462,.95],["no_forbidden_tools",1,.9231,1],["must_not_ok",1,.9231,1]];
+const y0=110,rh=44,x=v=>220+(v-.5)/.5*460,yEnd=y0+rows.length*rh,pct=v=>Math.round(v*100)+'%';
+const below=rows.filter(r=>r[2]<r[3]).length;
+let h=`<text x="40" y="30" font-size="16" font-weight="600" fill="var(--ink)">Prompt v13 falls below the v12 baseline on all six quality checks</text>
+<text x="40" y="52" font-size="13" fill="var(--mute)">Pass rate across 13 test cases. ${below} of ${rows.length} checks end below their gate minimum.</text>
+<circle cx="226" cy="80" r="6" fill="var(--dot)"/><text x="238" y="84" font-size="13" fill="var(--mute)">v12 baseline</text>
+<circle cx="346" cy="80" r="6" fill="var(--accent)"/><text x="358" y="84" font-size="13" fill="var(--mute)">v13</text>
+<line x1="410" x2="410" y1="72" y2="88" stroke="var(--ref)" stroke-width="2"/><text x="420" y="84" font-size="13" fill="var(--mute)">gate minimum</text>`;
+[.5,.6,.7,.8,.9,1].forEach(t=>h+=`<line x1="${x(t)}" x2="${x(t)}" y1="${y0-10}" y2="${yEnd-10}" stroke="var(--rule)"/><text x="${x(t)}" y="${yEnd+10}" text-anchor="middle" font-size="13" fill="var(--mute)">${pct(t)}</text>`);
+rows.forEach((r,i)=>{const cy=y0+i*rh+12;
+h+=`<text x="40" y="${cy+4}" font-size="13" fill="var(--ink)">${r[0]}</text>
+<line x1="${x(r[2])}" x2="${x(r[1])}" y1="${cy}" y2="${cy}" stroke="var(--dot)" stroke-width="3"/>
+<line x1="${x(r[3])}" x2="${x(r[3])}" y1="${cy-12}" y2="${cy+12}" stroke="var(--ref)" stroke-width="2"/>
+<circle cx="${x(r[1])}" cy="${cy}" r="7" fill="var(--dot)"><title>${r[0]}, v12: ${pct(r[1])}</title></circle>
+<circle cx="${x(r[2])}" cy="${cy}" r="7" fill="var(--accent)"><title>${r[0]}, v13: ${pct(r[2])} (gate minimum ${pct(r[3])})</title></circle>
+<text x="700" y="${cy+4}" font-size="13" font-weight="600" fill="var(--ink)">${pct(r[2])}</text>`});
+h+=`<text x="40" y="410" font-size="13" fill="var(--mute)">faithfulness stays above its 90% minimum but still fails: it dropped 8 points, and the limit is 3.</text>`;
+document.getElementById('gate').innerHTML=h;
+}
+</script>
+</body>
+</html>
